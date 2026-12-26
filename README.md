@@ -386,7 +386,11 @@ timing list, and nested tool metadata.
   keeps its result and timing either way. Rollouts without turn ids (older CLIs) keep the result
   in the round that requested it.
 - Private extracted traces include serialized tool `input`; sanitized public traces remove
-  `tools[].input` and keep only `input_chars`.
+  `tools[].input` and keep `input_chars`, the size of the full argument payload.
+  For Codex `write_stdin`, the sanitizer also records `stdin_empty` when `chars` is a string.
+  It is true for an empty poll and false for any nonempty input, including whitespace.
+  Missing or malformed arguments and older traces without this field yield `NULL` in
+  `tool_calls`.
 - `tools[]` includes `tool_name`, `tool_call_id`, `emitted_at`, `input_chars`,
   `result_chars`, `tool_wall_latency_ms`, `tool_internal_latency_ms`, `is_error`, and
   `result_at`. Codex `exec_command` / `write_stdin` results may additionally carry

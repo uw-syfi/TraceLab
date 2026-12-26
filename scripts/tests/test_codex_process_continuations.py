@@ -409,6 +409,40 @@ def test_sanitizer_adds_privacy_safe_executable_facts() -> None:
     assert "input" not in continuation
 
 
+def test_sanitized_stdin_distinguishes_polls_from_input_of_the_same_serialized_size(
+    tmp_path: Path,
+) -> None:
+    records = _continued_session_records("Process exited with code 0\nOutput:\ndone\n")
+    finish = next(r["payload"] for r in records if r["payload"].get("call_id") == "call_finish")
+    finish["arguments"] = json.dumps({"session_id": 74219, "chars": "q", "yield_time_ms": 300})
+    ids = StableIdSanitizer("test-seed")
+    rows = [sanitize_row(row, ids) for row in _extract(tmp_path, records)]
+    root, poll, send = [row["tools"][0] for row in rows]
+    assert poll["input_chars"] == send["input_chars"]
+    assert all("input" not in tool for tool in (root, poll, send))
+    assert "stdin_empty" not in root
+    assert poll["stdin_empty"] is True
+    assert send["stdin_empty"] is False
+
+    trace = tmp_path / "sanitized.jsonl"
+    trace.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    db = tmp_path / "sanitized.duckdb"
+    materialize(trace, db)
+    with connect(db, read_only=True) as con:
+        assert con.execute("SELECT stdin_empty FROM tool_calls ORDER BY round_pk").fetchall() == [
+            (None,), (True,), (False,),
+        ]
+
+
+def test_sanitizer_keeps_unknown_stdin_distinct_from_empty_input() -> None:
+    tools = [
+        {"tool_name": "write_stdin", "input": value}
+        for value in ({"chars": ""}, {"chars": " "}, {}, {"chars": None}, "bad json")
+    ]
+    row = sanitize_row({"provider": "codex", "tools": tools}, StableIdSanitizer("test-seed"))
+    assert [tool.get("stdin_empty") for tool in row["tools"]] == [True, False, None, None, None]
+
+
 def test_sanitizer_pseudonymizes_custom_tool_names_consistently() -> None:
     row = {
         "provider": "claude",

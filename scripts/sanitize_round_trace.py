@@ -19,6 +19,7 @@ from typing import Any, TextIO
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from trace_privacy import SENSITIVE_KEYS, USER_KEYS, is_sensitive_key  # noqa: E402,F401
 from executable_facts import COMMAND_TOOL_NAMES, extract_executable_facts  # noqa: E402
+from extract_codex_rounds import tool_input_dict
 
 
 DEFAULT_SEED = "coding-trace-sanitize-round-trace-v1"
@@ -293,6 +294,10 @@ def sanitize_row(row: dict[str, Any], ids: StableIdSanitizer) -> dict[str, Any]:
                             }
                         )
                 tool.update(sanitize_executable_facts(facts, ids))
+            if provider == "codex" and original_tool_name == "write_stdin":
+                args = tool_input_dict(original_tool.get("input"))
+                if args is not None and isinstance(args.get("chars"), str):
+                    tool["stdin_empty"] = args["chars"] == ""
             tool.pop("input", None)
             if isinstance(original_tool, dict) and "_assistant_uuid" in original_tool:
                 tool["_assistant_uuid"] = ids.atomic_id(
